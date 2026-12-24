@@ -10,6 +10,7 @@ import { mainnet } from 'viem/chains';
 import { normalize } from 'viem/ens';
 
 import { getNetworkConfig } from './marketsAndNetworksConfig';
+import { tFetch } from './tFetch';
 
 let ensPublicClient: PublicClient | undefined;
 
@@ -19,6 +20,8 @@ const getEnsPublicClient = (): PublicClient => {
     ensPublicClient = createPublicClient({
       transport: http(publicJsonRPCUrl[0]),
       chain: mainnet as Chain,
+      // Aggregate concurrent lookups (e.g. a page of governance voters) into few RPC requests
+      batch: { multicall: { batchSize: 8_192 } },
     });
   }
   return ensPublicClient;
@@ -54,5 +57,15 @@ export const resolveEnsAddress = async (name: string): Promise<Address | null> =
   } catch (error) {
     console.error('ENS address lookup error', error);
     return null;
+  }
+};
+
+export const getEnsAvatar = async (name: string): Promise<string | undefined> => {
+  try {
+    const image = `https://metadata.ens.domains/mainnet/avatar/${name}/`;
+    await tFetch<never>(image, { method: 'HEAD' });
+    return image;
+  } catch (error) {
+    console.error('ENS avatar lookup error', error);
   }
 };
