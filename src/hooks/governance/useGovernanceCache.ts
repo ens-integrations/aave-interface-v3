@@ -4,7 +4,7 @@
  * proposals / votes / payloads; user & protocol state is read on-chain in
  * separate hooks.
  */
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import {
   adaptCacheProposalToDetail,
   adaptCacheProposalToListItem,
@@ -30,7 +30,7 @@ import {
 } from 'src/services/governance-cache-sdk';
 import { useRootStore } from 'src/store/root';
 import { queryKeysFactory } from 'src/ui-config/queries';
-import { lookupEnsName } from 'src/utils/ensClient';
+import { getEnsName } from 'src/utils/ensClient';
 
 // ============================================
 // Shared constants / helpers
@@ -58,23 +58,25 @@ export interface CacheHookOptions {
   enabled?: boolean;
 }
 
-/** Reverse-resolve ENS names for a set of voter addresses. Returns a lowercased map. */
-const useEnsNames = (proposalId: number, addresses: string[]) => {
-  const { data } = useQuery({
-    queryKey: queryKeysFactory.governanceCacheVotersEns(proposalId, addresses),
-    queryFn: async () => {
-      const names = await Promise.all(addresses.map(lookupEnsName));
-      const map: Record<string, string> = {};
-      addresses.forEach((addr, i) => {
-        const name = names[i];
-        if (name) map[addr.toLowerCase()] = name;
-      });
-      return map;
-    },
-    enabled: addresses.length > 0,
-    ...CACHE_QUERY_OPTIONS,
+/**
+ * Reverse-resolve ENS names for a set of voter addresses. Returns a lowercased map.
+ * Each voter is a separate query, so one slow or failing lookup doesn't hold back the other names.
+ * The ENS client batches the concurrent calls.
+ */
+const useEnsNames = (addresses: string[]) => {
+  const results = useQueries({
+    queries: addresses.map((address) => ({
+      queryKey: queryKeysFactory.governanceCacheVoterEns(address),
+      queryFn: () => getEnsName(address),
+      ...CACHE_QUERY_OPTIONS,
+    })),
   });
-  return data ?? {};
+  const map: Record<string, string> = {};
+  addresses.forEach((address, i) => {
+    const name = results[i].data;
+    if (name) map[address.toLowerCase()] = name;
+  });
+  return map;
 };
 
 // ============================================
@@ -169,7 +171,7 @@ export const useGovernanceVotersSplit = (
     ...(forQuery.data?.pages.flatMap((p) => p.votes.map((v) => v.voter)) ?? []),
     ...(againstQuery.data?.pages.flatMap((p) => p.votes.map((v) => v.voter)) ?? []),
   ];
-  const ensNames = useEnsNames(proposalId, addresses);
+  const ensNames = useEnsNames(addresses);
 
   const withEns = (vote: VoteDisplay): VoteDisplay => ({
     ...vote,
