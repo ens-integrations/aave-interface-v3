@@ -4,8 +4,7 @@
  * proposals / votes / payloads; user & protocol state is read on-chain in
  * separate hooks.
  */
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Contract } from 'ethers';
+import { keepPreviousData, useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import {
   adaptCacheProposalToDetail,
   adaptCacheProposalToListItem,
@@ -30,9 +29,8 @@ import {
   searchProposals,
 } from 'src/services/governance-cache-sdk';
 import { useRootStore } from 'src/store/root';
-import { governanceV3Config } from 'src/ui-config/governanceConfig';
 import { queryKeysFactory } from 'src/ui-config/queries';
-import { getProvider } from 'src/utils/marketsAndNetworksConfig';
+import { getEnsName } from 'src/utils/ensClient';
 
 // ============================================
 // Shared constants / helpers
@@ -41,8 +39,6 @@ import { getProvider } from 'src/utils/marketsAndNetworksConfig';
 const PROPOSALS_PAGE_SIZE = 10;
 const VOTES_PAGE_SIZE = 50;
 const SEARCH_RESULTS_LIMIT = 10;
-
-const ENS_REVERSE_REGISTRAR = '0x3671aE578E63FdF66ad4F3E12CC0c0d71Ac7510C';
 
 /** Cache data is event-derived and effectively immutable — avoid noisy refetches. */
 const CACHE_QUERY_OPTIONS = {
@@ -62,34 +58,25 @@ export interface CacheHookOptions {
   enabled?: boolean;
 }
 
-const ensAbi = [
-  {
-    inputs: [{ internalType: 'address[]', name: 'addresses', type: 'address[]' }],
-    name: 'getNames',
-    outputs: [{ internalType: 'string[]', name: 'r', type: 'string[]' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-];
-
-/** Reverse-resolve ENS names for a set of voter addresses. Returns a lowercased map. */
-const useEnsNames = (proposalId: number, addresses: string[]) => {
-  const { data } = useQuery({
-    queryKey: queryKeysFactory.governanceCacheVotersEns(proposalId, addresses),
-    queryFn: async () => {
-      const provider = getProvider(governanceV3Config.coreChainId);
-      const contract = new Contract(ENS_REVERSE_REGISTRAR, ensAbi).connect(provider);
-      const names: string[] = await contract.getNames(addresses);
-      const map: Record<string, string> = {};
-      addresses.forEach((addr, i) => {
-        if (names[i]) map[addr.toLowerCase()] = names[i];
-      });
-      return map;
-    },
-    enabled: addresses.length > 0,
-    ...CACHE_QUERY_OPTIONS,
+/**
+ * Reverse-resolve ENS names for a set of voter addresses. Returns a lowercased map.
+ * Each voter is a separate query, so one slow or failing lookup doesn't hold back the other names.
+ * The ENS client batches the concurrent calls.
+ */
+const useEnsNames = (addresses: string[]) => {
+  const results = useQueries({
+    queries: addresses.map((address) => ({
+      queryKey: queryKeysFactory.governanceCacheVoterEns(address),
+      queryFn: () => getEnsName(address),
+      ...CACHE_QUERY_OPTIONS,
+    })),
   });
-  return data ?? {};
+  const map: Record<string, string> = {};
+  addresses.forEach((address, i) => {
+    const name = results[i].data;
+    if (name) map[address.toLowerCase()] = name;
+  });
+  return map;
 };
 
 // ============================================
@@ -184,7 +171,7 @@ export const useGovernanceVotersSplit = (
     ...(forQuery.data?.pages.flatMap((p) => p.votes.map((v) => v.voter)) ?? []),
     ...(againstQuery.data?.pages.flatMap((p) => p.votes.map((v) => v.voter)) ?? []),
   ];
-  const ensNames = useEnsNames(proposalId, addresses);
+  const ensNames = useEnsNames(addresses);
 
   const withEns = (vote: VoteDisplay): VoteDisplay => ({
     ...vote,

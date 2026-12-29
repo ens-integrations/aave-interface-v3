@@ -84,11 +84,10 @@ export const queryKeysFactory = {
     'voting-config',
     accessLevel,
   ],
-  governanceCacheVotersEns: (proposalId: number, addresses: string[]) => [
+  governanceCacheVoterEns: (address: string) => [
     ...queryKeysFactory.governanceCache,
-    'voters-ens',
-    proposalId,
-    ...addresses,
+    'voter-ens',
+    address,
   ],
   transactionHistory: (user: string, marketData: MarketDataType) => [
     ...queryKeysFactory.user(user),

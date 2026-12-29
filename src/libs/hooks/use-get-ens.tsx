@@ -1,8 +1,6 @@
 import { blo } from 'blo';
 import { useEffect, useState } from 'react';
-import { lookupEnsName } from 'src/utils/ensClient';
-import { keccak256, toBytes } from 'viem';
-import { normalize } from 'viem/ens';
+import { getEnsAvatar, lookupEnsName } from 'src/utils/ensClient';
 
 interface EnsResponse {
   name?: string;
@@ -23,19 +21,8 @@ const useGetEns = (address: string): EnsResponse => {
   };
 
   const getAvatar = async (name: string) => {
-    try {
-      const labelHash = keccak256(toBytes(normalize(name).replace('.eth', '')));
-      const result: { background_image: string } = await (
-        await fetch(
-          `https://metadata.ens.domains/mainnet/0x57f1887a8BF19b14fC0dF6Fd9B2acc9Af147eA85/${labelHash}/`
-        )
-      ).json();
-      setEnsAvatar(
-        result?.background_image ? result.background_image : blo(address as `0x${string}`)
-      );
-    } catch (error) {
-      console.error('ENS avatar lookup error', error);
-    }
+    const avatar = await getEnsAvatar(name);
+    if (avatar) setEnsAvatar(avatar);
   };
 
   useEffect(() => {
